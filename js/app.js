@@ -246,15 +246,17 @@
   // TODAY view
   // ---------------------------------------------------------------------
 
-  async function renderToday() {
+  async function renderToday(selectedDate) {
     const el = $("#view-today");
     const today = todayStr();
+    const logDate = selectedDate || today;
 
     if (State.mode === "menstrual") {
       const allLogs = await DB.getAllMenstrualLogs();
       const ctx = Figo.currentCycleContext(allLogs, today);
       const phase = ctx.cycleDay ? Content.getPhase(ctx.cycleDay, ctx.cycleLength) : Content.PHASES[0];
-      const todayLog = await DB.getMenstrualLog(today);
+      const selectedLog = await DB.getMenstrualLog(logDate);
+      const todayLog = logDate === today ? selectedLog : await DB.getMenstrualLog(today);
 
       const dial = menstrualDial(ctx.cycleDay, ctx.cycleLength);
       const cycleDayLabel = ctx.cycleDay ? `Day ${ctx.cycleDay}` : "—";
@@ -288,17 +290,23 @@
         <div class="insight-banner"><span>🧭</span><span>${moodInsight}</span></div>
 
         <div class="form-section">
-          <h3>Log today</h3>
-          <div class="toggle-row">
-            <div><strong>Bleeding today</strong><div class="card-sub" style="margin:2px 0 0">Toggle on for any day with menstrual bleeding.</div></div>
-            <label class="switch"><input type="checkbox" id="log-bleeding" ${todayLog && todayLog.isBleeding ? "checked" : ""}/><span class="track"><span class="thumb"></span></span></label>
+          <h3>Log a day</h3>
+          <div class="field" style="max-width:220px;">
+            <label for="log-date">Date</label>
+            <input type="date" id="log-date" value="${logDate}" max="${today}" />
+            <div class="field-hint">Defaults to today — pick any earlier date to add or edit that day's log.</div>
           </div>
 
-          <div id="volume-row" class="toggle-row" style="display:${todayLog && todayLog.isBleeding ? "flex" : "none"}; flex-direction:column; align-items:flex-start; gap:10px;">
+          <div class="toggle-row">
+            <div><strong>Bleeding${logDate === today ? " today" : " on this day"}</strong><div class="card-sub" style="margin:2px 0 0">Toggle on for any day with menstrual bleeding.</div></div>
+            <label class="switch"><input type="checkbox" id="log-bleeding" ${selectedLog && selectedLog.isBleeding ? "checked" : ""}/><span class="track"><span class="thumb"></span></span></label>
+          </div>
+
+          <div id="volume-row" class="toggle-row" style="display:${selectedLog && selectedLog.isBleeding ? "flex" : "none"}; flex-direction:column; align-items:flex-start; gap:10px;">
             <strong>Flow volume</strong>
             <div class="chip-group" id="volume-chips">
               ${[[1, "Light"], [2, "Normal"], [3, "Heavy"]].map(([v, l]) =>
-                `<button type="button" class="chip ${todayLog && todayLog.volume === v ? "selected" : ""}" data-volume="${v}">${l}</button>`
+                `<button type="button" class="chip ${selectedLog && selectedLog.volume === v ? "selected" : ""}" data-volume="${v}">${l}</button>`
               ).join("")}
             </div>
           </div>
@@ -307,7 +315,7 @@
             <strong>Mood</strong>
             <div class="mood-grid" id="mood-grid" style="margin-top:8px;">
               ${Content.MOOD_OPTIONS.map((m) =>
-                `<button type="button" class="mood-btn ${todayLog && todayLog.moodId === m ? "selected" : ""}" data-mood="${escapeHtml(m)}">${escapeHtml(m)}</button>`
+                `<button type="button" class="mood-btn ${selectedLog && selectedLog.moodId === m ? "selected" : ""}" data-mood="${escapeHtml(m)}">${escapeHtml(m)}</button>`
               ).join("")}
             </div>
           </div>
@@ -316,17 +324,17 @@
             <strong>Symptoms</strong>
             <div class="chip-group" id="symptom-chips" style="margin-top:8px;">
               ${Content.SYMPTOM_OPTIONS.map((s) =>
-                `<button type="button" class="chip ${todayLog && (todayLog.symptoms || []).includes(s) ? "selected" : ""}" data-symptom="${escapeHtml(s)}">${escapeHtml(s)}</button>`
+                `<button type="button" class="chip ${selectedLog && (selectedLog.symptoms || []).includes(s) ? "selected" : ""}" data-symptom="${escapeHtml(s)}">${escapeHtml(s)}</button>`
               ).join("")}
             </div>
           </div>
 
           <div class="field" style="margin-top:16px;">
             <label for="log-notes">Notes</label>
-            <textarea id="log-notes" placeholder="Anything you want to remember about today">${escapeHtml(todayLog ? todayLog.notes : "")}</textarea>
+            <textarea id="log-notes" placeholder="Anything you want to remember about this day">${escapeHtml(selectedLog ? selectedLog.notes : "")}</textarea>
           </div>
 
-          <button class="btn btn-primary" id="save-menstrual-log" style="margin-top:6px;">Save today's log</button>
+          <button class="btn btn-primary" id="save-menstrual-log" style="margin-top:6px;">Save this day's log</button>
         </div>
 
         <div class="form-section" id="pregnancy-cta">
@@ -342,7 +350,7 @@
         </div>
       `;
 
-      wireTodayMenstrualForm(todayLog);
+      wireTodayMenstrualForm(selectedLog, logDate);
     } else {
       // gestational
       const week = Gestation.computeWeek(State.lmpDate, today);
@@ -418,10 +426,10 @@
     }
   }
 
-  function wireTodayMenstrualForm(todayLog) {
-    let selectedVolume = todayLog ? todayLog.volume : null;
-    let selectedMood = todayLog ? todayLog.moodId : null;
-    let selectedSymptoms = new Set(todayLog ? (todayLog.symptoms || []) : []);
+  function wireTodayMenstrualForm(selectedLog, logDate) {
+    let selectedVolume = selectedLog ? selectedLog.volume : null;
+    let selectedMood = selectedLog ? selectedLog.moodId : null;
+    let selectedSymptoms = new Set(selectedLog ? (selectedLog.symptoms || []) : []);
 
     const bleedingToggle = $("#log-bleeding");
     const volumeRow = $("#volume-row");
@@ -451,15 +459,22 @@
       };
     });
 
+    // Switching the date re-renders the whole Today view against the newly
+    // selected day (the dial/insight banner stay pinned to the real today —
+    // only the log form below follows the picked date).
+    $("#log-date").onchange = (e) => {
+      renderToday(e.target.value || todayStr());
+    };
+
     $("#save-menstrual-log").onclick = async () => {
-      await DB.saveMenstrualLog(todayStr(), {
+      await DB.saveMenstrualLog(logDate, {
         isBleeding: bleedingToggle.checked,
         volume: bleedingToggle.checked ? selectedVolume : null,
         moodId: selectedMood,
         notes: $("#log-notes").value,
         symptoms: Array.from(selectedSymptoms),
       });
-      await renderToday();
+      await renderToday(logDate);
       flashSaved("#save-menstrual-log");
     };
 
@@ -748,6 +763,24 @@
         <p class="card-sub">Your passphrase is stretched with PBKDF2-SHA256 at 200,000 iterations into a 256-bit AES-GCM key that exists only in this tab's memory. Sensitive fields — mood, notes, symptoms, volume, weight — are individually encrypted before being written to IndexedDB, each with its own random IV. Dates and flags used for cycle math stay unencrypted so the app can query them without decrypting your whole history. Nothing is ever transmitted anywhere.</p>
         <button class="btn btn-ghost btn-sm" id="lock-vault-btn">Lock vault now</button>
       </div>
+
+      <div class="card" style="margin-bottom:18px;border-color:var(--clay-500);">
+        <h3><span class="dot" style="background:var(--clay-500);"></span>Danger zone</h3>
+        <p class="card-sub">Permanently erase every logged day, your passphrase, and all local preferences on this device. There's no server copy, so this can't be undone.</p>
+        <button class="btn btn-danger btn-sm" id="erase-data-btn">Erase all local data</button>
+
+        <div id="erase-confirm-panel" class="hidden" style="margin-top:14px;padding-top:14px;border-top:1px solid var(--line);">
+          <p style="font-size:13px;">Type <strong class="mono">DELETE</strong> to confirm. This immediately wipes your vault and cannot be reversed.</p>
+          <div class="field-row" style="align-items:end;">
+            <div class="field" style="margin-bottom:0;">
+              <label for="erase-confirm-input" class="sr-only">Type DELETE to confirm</label>
+              <input type="text" id="erase-confirm-input" placeholder="DELETE" autocomplete="off" autocapitalize="off" />
+            </div>
+            <button class="btn btn-danger btn-sm" id="erase-confirm-btn" disabled>Yes, erase everything</button>
+          </div>
+          <button class="btn btn-ghost btn-sm" id="erase-cancel-btn" style="margin-top:10px;">Cancel</button>
+        </div>
+      </div>
     `;
 
     $all("[data-theme-choice]").forEach((btn) => {
@@ -771,6 +804,29 @@
     }
 
     $("#lock-vault-btn").onclick = () => lockVault();
+
+    $("#erase-data-btn").onclick = () => {
+      $("#erase-data-btn").classList.add("hidden");
+      $("#erase-confirm-panel").classList.remove("hidden");
+      $("#erase-confirm-input").focus();
+    };
+
+    $("#erase-cancel-btn").onclick = () => {
+      $("#erase-confirm-panel").classList.add("hidden");
+      $("#erase-data-btn").classList.remove("hidden");
+      $("#erase-confirm-input").value = "";
+      $("#erase-confirm-btn").disabled = true;
+    };
+
+    $("#erase-confirm-input").oninput = (e) => {
+      $("#erase-confirm-btn").disabled = e.target.value.trim() !== "DELETE";
+    };
+
+    $("#erase-confirm-btn").onclick = async () => {
+      await DB.eraseAllData();
+      try { localStorage.clear(); } catch (e) {}
+      location.reload();
+    };
   }
 
   // ---------------------------------------------------------------------
