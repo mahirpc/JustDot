@@ -114,9 +114,64 @@ const DB = (() => {
 
   // ---------------- MenstrualLog ----------------
 
+  // Small self-contained date helpers (deliberately not shared with
+  // gestation.js) so this module's gap-fill logic has no load-order
+  // dependency on the other scripts.
+  function addDaysLocal(dateStr, n) {
+    const d = new Date(dateStr + "T00:00:00");
+    d.setDate(d.getDate() + n);
+    return d.toISOString().slice(0, 10);
+  }
+  function dayDiffLocal(a, b) {
+    return Math.round((new Date(b + "T00:00:00") - new Date(a + "T00:00:00")) / 86400000);
+  }
+
+  /** Most recent existing log strictly before `date` (plaintext fields only — no decryption needed). */
+  async function getMostRecentLogBefore(date) {
+    const rows = await db.MenstrualLog.where("date").below(date).toArray();
+    if (rows.length === 0) return null;
+    rows.sort((a, b) => (a.date < b.date ? 1 : -1));
+    return rows[0];
+  }
+
+  /**
+   * Fills any unlogged days strictly between the previous existing log and
+   * the day just saved, so a gap in tracking doesn't read as missing data:
+   *  - Default: filled as a normal day — no bleeding, no symptoms, "Calm" mood.
+   *  - Exception: if both the previous log and the new log are bleeding days
+   *    and they're less than 6 days apart, the gap is treated as a
+   *    continuous period and filled as bleeding / Normal volume / no symptoms.
+   * Days that already have a log (including previously auto-filled ones a
+   * user has since hand-edited) are never overwritten.
+   */
+  async function backfillGapDays(newDate, newIsBleeding) {
+    const prev = await getMostRecentLogBefore(newDate);
+    if (!prev) return; // first-ever log — nothing to backfill
+
+    const totalSpan = dayDiffLocal(prev.date, newDate);
+    const gapDays = totalSpan - 1;
+    if (gapDays <= 0) return; // consecutive days already, no gap
+
+    const continuedPeriod = prev.isBleeding && newIsBleeding && totalSpan < 6;
+
+    for (let i = 1; i <= gapDays; i++) {
+      const d = addDaysLocal(prev.date, i);
+      const existing = await db.MenstrualLog.get(d);
+      if (existing) continue; // never clobber an already-logged day
+      const payload = await encryptPayload({
+        volume: continuedPeriod ? 2 : null, // 2 = Normal
+        moodId: "Calm",
+        notes: "",
+        symptoms: [],
+      });
+      await db.MenstrualLog.put({ date: d, isBleeding: continuedPeriod, payload });
+    }
+  }
+
   async function saveMenstrualLog(date, { isBleeding, volume, moodId, notes, symptoms }) {
     const payload = await encryptPayload({ volume, moodId, notes, symptoms });
     await db.MenstrualLog.put({ date, isBleeding: !!isBleeding, payload });
+    await backfillGapDays(date, !!isBleeding);
   }
 
   async function getMenstrualLog(date) {
@@ -162,6 +217,14 @@ const DB = (() => {
     );
   }
 
+  // ---------------- Full reset ----------------
+
+  /** Permanently deletes the entire local database (all logs, config, and the vault itself). */
+  async function eraseAllData() {
+    clearActiveKey();
+    await db.delete();
+  }
+
   // ---------------- Storage quota ----------------
 
   async function estimateStorage() {
@@ -182,5 +245,6 @@ const DB = (() => {
     saveMenstrualLog, getMenstrualLog, getMenstrualLogsInRange, getAllMenstrualLogs,
     savePregnancyLog, getPregnancyLog, getAllPregnancyLogs,
     estimateStorage, requestPersistence,
+    eraseAllData,
   };
 })();
