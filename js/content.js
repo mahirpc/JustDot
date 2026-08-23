@@ -204,9 +204,80 @@ const Content = (() => {
     visibleFatGramsPerDay: "20\u201330 g",
   };
 
+  // ---- Conception possibility (calendar-based fertile-window estimate) ----
+  //
+  // Grounded in the two clearest, most-replicated findings in this area:
+  //  - The "fertile window" is 6 days: the 5 days before ovulation, plus
+  //    ovulation day itself. Outside that window, conception essentially
+  //    doesn't happen in a given cycle. Sperm survive up to ~5 days in the
+  //    reproductive tract; the egg is viable for roughly 24 hours after release.
+  //    (Wilcox, Weinberg & Baird, "Timing of sexual intercourse in relation
+  //    to ovulation," NEJM 1995;333:1517-21.)
+  //  - Within that window, published day-specific point estimates only exist
+  //    for the two ends: about 10% per cycle from intercourse 5 days before
+  //    ovulation, rising to about 33% on ovulation day itself, with the
+  //    day or two just before ovulation carrying a similarly high chance
+  //    (Wilcox et al. 1995; re-analysis in Dunson, Baird, Wilcox & Weinberg,
+  //    Human Reproduction 1999;14:1835-9). No reliable per-day figures are
+  //    published for the days in between, so this app shows a level
+  //    (Low / Elevated / Peak) rather than inventing a precise percentage
+  //    for every day.
+  //
+  // Ovulation itself isn't measured here (no BBT or LH data) — it's
+  // back-estimated from cycle length using the standard ~14-day luteal
+  // phase, the same rhythm-method logic the rest of the app's phase model
+  // already uses. Wilcox's own follow-up work (BMJ 2000;321:1259-62) found
+  // that even people with regular cycles ovulate on a genuinely unpredictable
+  // day, so this is deliberately framed as an estimate throughout the UI.
+  const LUTEAL_PHASE_DAYS = 14;
+
+  function estimateOvulationDay(cycleLength) {
+    return Math.max(1, cycleLength - LUTEAL_PHASE_DAYS);
+  }
+
+  /**
+   * @param {number} cycleDay current day of cycle (1 = first day of bleeding)
+   * @param {number} cycleLength average cycle length in days
+   * @returns {{level: 'low'|'elevated'|'peak', label: string, detail: string, ovulationDay: number, daysToOvulation: number}}
+   */
+  function getFertility(cycleDay, cycleLength) {
+    const ovulationDay = estimateOvulationDay(cycleLength);
+    const daysToOvulation = ovulationDay - cycleDay; // positive = before ovulation
+
+    if (daysToOvulation === 0) {
+      return {
+        level: "peak", label: "Peak possibility", ovulationDay, daysToOvulation,
+        detail: "Today is your estimated ovulation day — the single highest-chance day of the cycle. Research on couples trying to conceive found roughly a 1-in-3 chance of pregnancy per cycle from intercourse on this day.",
+      };
+    }
+    if (daysToOvulation >= 1 && daysToOvulation <= 2) {
+      return {
+        level: "peak", label: "Peak possibility", ovulationDay, daysToOvulation,
+        detail: `Today is an estimated ${daysToOvulation} day${daysToOvulation > 1 ? "s" : ""} before ovulation. The same research found the day or two before ovulation carries a chance about as high as ovulation day itself.`,
+      };
+    }
+    if (daysToOvulation >= 3 && daysToOvulation <= 5) {
+      return {
+        level: "elevated", label: "Elevated possibility", ovulationDay, daysToOvulation,
+        detail: `Today is an estimated ${daysToOvulation} days before ovulation — inside the 6-day fertile window, but earlier in it. The same research found roughly a 10% chance per cycle this many days out, rising on the days closer to ovulation.`,
+      };
+    }
+    if (daysToOvulation >= -2 && daysToOvulation <= -1) {
+      return {
+        level: "low", label: "Low possibility", ovulationDay, daysToOvulation,
+        detail: "Ovulation has likely just passed. The egg survives roughly 24 hours after release, so the chance of pregnancy drops off sharply starting the day after ovulation.",
+      };
+    }
+    return {
+      level: "low", label: "Low possibility", ovulationDay, daysToOvulation,
+      detail: "Today falls outside the estimated 6-day fertile window (the 5 days before ovulation, plus ovulation day itself). Pregnancy from a single cycle is uncommon here — though not zero, since sperm can survive several days and ovulation timing shifts from cycle to cycle, especially with shorter or irregular cycles.",
+    };
+  }
+
   return {
     PHASES, getPhase, MOOD_OPTIONS, SYMPTOM_OPTIONS, PREGNANCY_SYMPTOM_OPTIONS,
     FETAL_TIMELINE, trimesterForWeek,
     NUTRITION_BASELINE, PREGNANCY_ENERGY_ADD, PROTEIN_ADD_BY_TRIMESTER, MICRONUTRIENTS, DIET_NOTES,
+    getFertility,
   };
 })();

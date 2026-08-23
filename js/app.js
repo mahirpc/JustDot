@@ -269,6 +269,28 @@
         moodInsight = `Log today's mood below to see how it maps onto today's expected hormonal backdrop. Right now: <strong>${phase.hormones}</strong>.`;
       }
 
+      let fertilityCard;
+      if (ctx.cycleDay) {
+        const fertility = Content.getFertility(ctx.cycleDay, ctx.cycleLength);
+        const ovulationDateStr = Gestation.addDays(today, fertility.daysToOvulation);
+        const fertileStartStr = Gestation.addDays(ovulationDateStr, -5);
+        fertilityCard = `
+        <div class="card" style="margin-bottom:20px;">
+          <h3><span class="dot"></span>Conception possibility</h3>
+          <span class="flag ${fertilityFlagClass(fertility.level)}">${fertility.label}</span>
+          <p style="margin-top:10px;font-size:13.5px;">${fertility.detail}</p>
+          <div class="stat-row"><span class="stat-label">Estimated fertile window</span><span class="stat-value">${formatDateShort(fertileStartStr)} \u2013 ${formatDateShort(ovulationDateStr)}</span></div>
+          <div class="stat-row"><span class="stat-label">Estimated ovulation</span><span class="stat-value">${formatDateShort(ovulationDateStr)}</span></div>
+          <p style="font-size:12px;color:var(--text-faint);margin-top:10px;">Calendar-based estimate only — not a measurement of ovulation. Actual timing shifts from cycle to cycle, even when cycles are regular, so this shouldn't be relied on alone for contraception or for timing conception.</p>
+        </div>`;
+      } else {
+        fertilityCard = `
+        <div class="card" style="margin-bottom:20px;">
+          <h3><span class="dot"></span>Conception possibility</h3>
+          <p class="card-sub">Log your first period below to see an estimate for today.</p>
+        </div>`;
+      }
+
       el.innerHTML = `
         <div class="main-header">
           <div>
@@ -288,6 +310,8 @@
         </div>
 
         <div class="insight-banner"><span>🧭</span><span>${moodInsight}</span></div>
+
+        ${fertilityCard}
 
         <div class="form-section">
           <h3>Log a day</h3>
@@ -525,6 +549,12 @@
   function flagClass(flag) {
     if (["Irregular", "Frequent", "Infrequent", "Prolonged", "Shortened", "Heavy Menstrual Bleeding", "Secondary amenorrhea alert", "Possible intermenstrual bleeding"].includes(flag)) return "flag-alert";
     if (flag === "Insufficient data" || flag === "Not applicable") return "flag-watch";
+    return "flag-normal";
+  }
+
+  function fertilityFlagClass(level) {
+    if (level === "peak") return "flag-alert";
+    if (level === "elevated") return "flag-watch";
     return "flag-normal";
   }
 
