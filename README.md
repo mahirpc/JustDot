@@ -84,6 +84,13 @@ icons/                  App icons (192, 512, apple-touch)
   active mode is stored (encrypted) in the `AppConfig` table and re-tints
   the whole UI (moss green ↔ plum) as a visual cue that the underlying
   engine has switched.
+- **Conception possibility:** the Today tab (menstrual mode) shows a
+  calendar-based fertile-window estimate — Low / Elevated / Peak — grounded
+  in the published fertile-window research (Wilcox et al., NEJM 1995;
+  Dunson et al., Human Reproduction 1999). Ovulation isn't measured (no
+  BBT/LH data), so it's back-estimated from cycle length using a ~14-day
+  luteal phase and clearly labeled as an estimate, not a contraception
+  method. See `Content.getFertility()` in `js/content.js`.
 - **Offline-first:** `service-worker.js` caches the full app shell on
   first load (cache-first, versioned) so the app opens instantly and
   works without a connection after that first visit.
