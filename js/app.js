@@ -10,6 +10,10 @@
 (function () {
   "use strict";
 
+  // Bump this string whenever you want an easy way to visually confirm an
+  // update has actually reached an installed device (shown in Settings).
+  const APP_BUILD = "2026-08-23.1";
+
   // ---------------------------------------------------------------------
   // Small utilities
   // ---------------------------------------------------------------------
@@ -811,6 +815,8 @@
           <button class="btn btn-ghost btn-sm" id="erase-cancel-btn" style="margin-top:10px;">Cancel</button>
         </div>
       </div>
+
+      <p class="mono" style="text-align:center;font-size:11px;color:var(--text-faint);margin-top:4px;">JustDot · build ${APP_BUILD}</p>
     `;
 
     $all("[data-theme-choice]").forEach((btn) => {
@@ -895,7 +901,9 @@
   function registerServiceWorker() {
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", () => {
-        navigator.serviceWorker.register("service-worker.js").catch(() => {});
+        navigator.serviceWorker.register("service-worker.js")
+          .then((registration) => registration.update().catch(() => {}))
+          .catch(() => {});
       });
     }
   }
